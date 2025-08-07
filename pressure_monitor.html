@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Pressure Monitor OCR Alert</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@4.0.2/dist/tesseract.min.js"></script>
+  <style>
+    video, canvas {
+      max-width: 100%;
+      border: 1px solid black;
+    }
+    #alert {
+      font-size: 2em;
+      color: red;
+      font-weight: bold;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <h1>Pressure Monitor OCR Alert</h1>
+  <video id="video" autoplay playsinline></video>
+  <canvas id="canvas" style="display:none;"></canvas>
+  <div id="pressure">Pressure: --</div>
+  <div id="alert"></div>
+
+  <script>
+    const PRESSURE_THRESHOLD = 6000; // Set your threshold here
+
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const pressureDiv = document.getElementById('pressure');
+    const alertDiv = document.getElementById('alert');
+    const ctx = canvas.getContext('2d');
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = stream;
+      } catch (e) {
+        alert('Error accessing camera: ' + e.message);
+      }
+    }
+
+    async function checkPressure() {
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const imgData = canvas.toDataURL('image/png');
+
+      alertDiv.textContent = 'Reading...';
+
+      const { data: { text } } = await Tesseract.recognize(
+        imgData,
+        'eng',
+        { logger: m => console.log(m) }
+      );
+
+      const matches = text.match(/(\d+(\.\d+)?)/g);
+      let pressureValue = null;
+      if (matches && matches.length > 0) {
+        pressureValue = parseFloat(matches[0]);
+      }
+
+      if (pressureValue !== null) {
+        pressureDiv.textContent = `Pressure: ${pressureValue}`;
+        if (pressureValue >= PRESSURE_THRESHOLD) {
+          alertDiv.textContent = '⚠️ ALERT! Pressure threshold exceeded!';
+          playAlertSound();
+        } else {
+          alertDiv.textContent = 'Pressure normal.';
+        }
+      } else {
+        pressureDiv.textContent = 'Pressure: (no value detected)';
+        alertDiv.textContent = '';
+      }
+    }
+
+    function playAlertSound() {
+      const audioCtx = new AudioContext();
+      const oscillator = audioCtx.createOscillator();
+      oscillator.type = 'square';
+      oscillator.frequency.setValueAtTime(440, audioCtx.currentTime);
+      oscillator.connect(audioCtx.destination);
+      oscillator.start();
+      setTimeout(() => oscillator.stop(), 500);
+    }
+
+    startCamera();
+    setInterval(checkPressure, 10000);
+  </script>
+</body>
+</html>
